@@ -30,6 +30,8 @@ interface AuthContextValue {
   signOut: () => void
 }
 
+const HOUR = 60 * 60 * 1000
+
 const AuthContext = createContext<AuthContextValue | null>(null)
 
 function toUser(record: unknown): AuthUser | null {
@@ -58,24 +60,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // whoever signs in next.
       if (!pb.authStore.isValid) clearAll()
     })
-    // Validate / refresh an existing session on boot.
-    ;(async () => {
-      if (pb.authStore.isValid) {
-        try {
-          await pb.collection('users').authRefresh()
-        } catch (e) {
-          // Signed out only if the server says the session is no good
-          // (expired, revoked, or the account's gone) — not when it can't be
-          // reached (offline, or the server restarting): the app works
-          // offline on what it has.
-          const status = (e as { status?: number }).status
-          if (status === 401 || status === 403 || status === 404)
-            pb.authStore.clear()
-        }
+    // Renew the session — on opening, and again each time the app comes
+    // back to the front (an hour on) — so it never runs out while it's used:
+    // a sign-in lasts three years from its last renewal (see the
+    // long_sessions migration). (A Home Screen app is often only brought
+    // back, not opened afresh, for weeks.)
+    let renewed = 0
+    const renew = async () => {
+      if (!pb.authStore.isValid) return
+      renewed = Date.now()
+      try {
+        await pb.collection('users').authRefresh()
+      } catch (e) {
+        // Signed out only if the server says the session is no good
+        // (expired, revoked, or the account's gone) — not when it can't be
+        // reached (offline, or the server restarting): the app works
+        // offline on what it has. (Tried again next time it's brought back.)
+        const status = (e as { status?: number }).status
+        if (status === 401 || status === 403 || status === 404)
+          pb.authStore.clear()
+        else renewed = 0
       }
-      setReady(true)
-    })()
-    return () => unsub()
+    }
+    renew().finally(() => setReady(true))
+    const onShow = () => {
+      if (document.visibilityState === 'visible' && Date.now() - renewed > HOUR)
+        void renew()
+    }
+    document.addEventListener('visibilitychange', onShow)
+    return () => {
+      unsub()
+      document.removeEventListener('visibilitychange', onShow)
+    }
   }, [])
 
   const value: AuthContextValue = {

@@ -132,6 +132,15 @@ Invite links are made from the address the app is open at, so make them from
 from anywhere. Each is one-time and good for 7 days; a fresh one can be made
 from the person's row in the group.
 
+Nobody signed in to make one? Make it on the Pi, by the person's name:
+
+```sh
+docker compose exec pocketbase ./pocketbase signin-link Adam https://silermeals.duckdns.org
+```
+
+A sign-in lasts three years and the app renews it whenever it's opened, so in
+use it doesn't run out.
+
 ## 7. Verify
 
 - From a LAN machine **other than the Pi** (pointing the domain at the Pi's LAN
